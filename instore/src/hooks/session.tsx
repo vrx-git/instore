@@ -7,10 +7,12 @@ import { clearSession, LOCK_AFTER_MS, readSession, rememberUser, saveSession, to
 interface Session {
   user: User | null;
   isOwner: boolean;
+  /** owner or manager: delete/cancel, edit items, reports, expenses */
+  canManage: boolean;
   unlock: (u: User) => void;
   lock: () => void;
 }
-const Ctx = createContext<Session>({ user: null, isOwner: false, unlock: () => {}, lock: () => {} });
+const Ctx = createContext<Session>({ user: null, isOwner: false, canManage: false, unlock: () => {}, lock: () => {} });
 export const useSession = () => useContext(Ctx);
 /** Current user id, for stamping stock moves. */
 export const useUserId = () => useContext(Ctx).user?.id ?? '';
@@ -44,6 +46,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // A user who was disabled is logged out.
   useEffect(() => { if (user && !user.active) lock(); }, [user, lock]);
 
-  const value: Session = { user: user ?? null, isOwner: user?.role === 'owner', unlock, lock };
+  const value: Session = { user: user ?? null, isOwner: user?.role === 'owner', canManage: user?.role === 'owner' || user?.role === 'manager', unlock, lock };
   return <Ctx.Provider value={value}>{userId && user === undefined ? null : children}</Ctx.Provider>;
 }

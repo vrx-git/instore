@@ -5,7 +5,11 @@ import { ArrowDownLeft, ArrowUpRight, Plus, Trash2, Share2 } from 'lucide-react'
 import { useAccounts, useExpenses, usePayments } from '../hooks/billing';
 import { useSession, useUserId } from '../hooks/session';
 import { deletePayment } from '../services/payments';
-import { addExpense, deleteExpense, EXPENSE_CATEGORIES, gstSummary, profitLoss, register, toCsv, type Group } from '../services/reports';
+import { addExpense, allTransactions, dailyStock, deleteExpense, EXPENSE_CATEGORIES, gstSummary, priceList, profitLoss, register, stockByStore, stockSummary, toCsv, type Group } from '../services/reports';
+import { partyBalances } from '../services/parties';
+import { useStores } from '../hooks/data';
+import { useNavigate } from 'react-router-dom';
+import { DOCS } from '../lib/docTypes';
 import { fmtDate, money, qty, shareFile, todayStr } from '../lib/format';
 import { Chips, Empty, Field, List, Page, Row, Segmented, Sheet, StatCard, useToast } from '../components/ui';
 import { PaymentSheet } from '../components/PaymentSheet';
@@ -24,7 +28,7 @@ function Range({ from, to, onChange }: { from: string; to: string; onChange: (f:
 // ---------------------------------------------------------------- payments
 export function PaymentsScreen() {
   const toast = useToast();
-  const { isOwner } = useSession();
+  const { canManage } = useSession();
   const [dir, setDir] = useState<'' | 'in' | 'out'>('');
   const [sheet, setSheet] = useState<'in' | 'out' | null>(null);
   const pays = usePayments(dir);
@@ -43,7 +47,7 @@ export function PaymentsScreen() {
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${p.direction === 'in' ? 'bg-mint text-primary' : 'bg-[#FFEBEE] text-out'}`}>{p.direction === 'in' ? <ArrowDownLeft size={18} /> : <ArrowUpRight size={18} />}</span>
             <div className="min-w-0 flex-1"><div className="truncate font-medium">{p.partyName}</div><div className="truncate text-xs text-muted">{fmtDate(p.date)} · {p.accountName}{p.bills ? ` · ${p.bills}` : ''}{p.reference ? ` · ${p.reference}` : ''}</div></div>
             <span className={`font-semibold tabular-nums ${p.direction === 'in' ? 'text-primary' : 'text-out'}`}>{money(p.amount)}</span>
-            {isOwner && <button className="flex h-9 w-8 items-center justify-center text-muted" aria-label="Delete payment" onClick={() => window.confirm('Delete this payment?') && deletePayment(p.id).then(() => toast('Payment deleted'))}><Trash2 size={15} /></button>}
+            {canManage && <button className="flex h-9 w-8 items-center justify-center text-muted" aria-label="Delete payment" onClick={() => window.confirm('Delete this payment?') && deletePayment(p.id).then(() => toast('Payment deleted'))}><Trash2 size={15} /></button>}
           </Row>
         ))}</List>
       ) : <Empty title="No payments yet" />}
@@ -100,7 +104,8 @@ export function ExpensesScreen() {
 }
 
 // ---------------------------------------------------------------- reports
-type Tab = 'profit' | 'sales' | 'purchase' | 'gstr1' | 'gstr2';
+type Tab = 'profit' | 'sales' | 'purchase' | 'stock' | 'stores' | 'daily' | 'receivables' | 'gstr1' | 'gstr2' | 'pricelist' | 'all';
+const NO_RANGE: Tab[] = ['stores', 'receivables', 'pricelist'];
 
 export function ReportsScreen() {
   const [tab, setTab] = useState<Tab>('profit');
@@ -108,11 +113,20 @@ export function ReportsScreen() {
   return (
     <Page title="Reports" back>
       <div className="space-y-3 pt-2">
-        <Chips options={[{ id: 'profit', label: 'Profit & loss' }, { id: 'sales', label: 'Sales' }, { id: 'purchase', label: 'Purchases' }, { id: 'gstr1', label: 'GSTR-1' }, { id: 'gstr2', label: 'GSTR-2' }]} value={tab} onChange={setTab} />
-        <Range from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
+        <Chips options={[{ id: 'profit', label: 'Profit & loss' }, { id: 'sales', label: 'Sales' }, { id: 'purchase', label: 'Purchases' },
+          { id: 'stock', label: 'Stock summary' }, { id: 'stores', label: 'Store-wise stock' }, { id: 'daily', label: 'Daily stock flow' },
+          { id: 'receivables', label: 'Receivable / payable' }, { id: 'gstr1', label: 'GSTR-1' }, { id: 'gstr2', label: 'GSTR-2' },
+          { id: 'pricelist', label: 'Price list' }, { id: 'all', label: 'All transactions' }]} value={tab} onChange={setTab} />
+        {!NO_RANGE.includes(tab) && <Range from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />}
         {tab === 'profit' && <Profit {...range} />}
         {(tab === 'sales' || tab === 'purchase') && <Register type={tab === 'sales' ? 'sales_invoice' : 'purchase_invoice'} {...range} />}
         {(tab === 'gstr1' || tab === 'gstr2') && <Gst kind={tab} {...range} />}
+        {tab === 'stock' && <StockSummary {...range} />}
+        {tab === 'stores' && <StoreStock />}
+        {tab === 'daily' && <DailyStock {...range} />}
+        {tab === 'receivables' && <Receivables />}
+        {tab === 'pricelist' && <PriceList />}
+        {tab === 'all' && <AllTx {...range} />}
       </div>
     </Page>
   );
@@ -189,6 +203,129 @@ function Gst({ kind, from, to }: { kind: 'gstr1' | 'gstr2'; from: string; to: st
       <div className="flex items-end justify-between"><h3 className="section-title">HSN summary</h3><button className="pb-2 text-sm font-medium text-primary" onClick={share}><Share2 size={14} className="inline" /> Share CSV</button></div>
       {d.hsn.length ? <List>{d.hsn.map((h) => <Row key={`${h.hsn}${h.gstRate}`}><span className="flex-1">{h.hsn} · {h.gstRate}%</span><span className="text-sm text-muted">{qty(h.qty)}</span><span className="tabular-nums">{money(h.taxable)}</span></Row>)}</List> : <p className="px-1 text-sm text-muted">None</p>}
       <p className="px-1 text-xs text-muted">Use these totals when filing on the GST portal; check with your accountant before filing.</p>
+    </>
+  );
+}
+
+function ShareBar({ label, onShare }: { label: string; onShare: () => void }) {
+  return <div className="flex items-center justify-between px-1"><span className="font-semibold">{label}</span><button className="flex items-center gap-1 text-sm font-medium text-primary" onClick={onShare}><Share2 size={16} /> Share CSV</button></div>;
+}
+
+function StockSummary({ from, to }: { from: string; to: string }) {
+  const stores = useStores();
+  const nav = useNavigate();
+  const [storeId, setStoreId] = useState('');
+  const rows = useLiveQuery(() => stockSummary(from, to, storeId || undefined), [from, to, storeId]);
+  if (!rows) return null;
+  const value = rows.reduce((s, r) => s + r.value, 0);
+  return (
+    <>
+      {(stores?.length ?? 0) > 1 && <select className="field py-2" value={storeId} onChange={(e) => setStoreId(e.target.value)} aria-label="Store"><option value="">All stores</option>{stores?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+      <ShareBar label={`Stock value ${money(value)}`} onShare={() => shareFile(`stock-summary-${from}-${to}.csv`, toCsv(['Item', 'Category', 'Unit', 'Opening', 'In', 'Out', 'Closing', 'Value'], rows.map((r) => [r.name, r.category, r.unit, r.opening, r.qtyIn, r.qtyOut, r.closing, r.value])))} />
+      {rows.length ? <List>{rows.map((r) => (
+        <Row key={r.id} onClick={() => nav(`/items/${r.id}`)}>
+          <div className="min-w-0 flex-1"><div className="truncate font-medium">{r.name}</div><div className="text-xs text-muted">Open {qty(r.opening)} · <span className="text-primary">+{qty(r.qtyIn)}</span> · <span className="text-out">−{qty(r.qtyOut)}</span></div></div>
+          <div className="text-right"><div className={`font-semibold tabular-nums ${r.lowStockQty && r.closing <= r.lowStockQty ? 'text-[#8D6E00]' : ''}`}>{qty(r.closing)} {r.unit}</div><div className="text-xs text-muted">{money(r.value)}</div></div>
+        </Row>
+      ))}</List> : <Empty title="No items" />}
+    </>
+  );
+}
+
+function StoreStock() {
+  const d = useLiveQuery(() => stockByStore());
+  if (!d) return null;
+  return (
+    <>
+      <ShareBar label={`${d.rows.length} items · ${d.stores.length} stores`} onShare={() => shareFile('store-wise-stock.csv', toCsv(['Item', ...d.stores.map((s) => s.name), 'Total'], d.rows.map((r) => [r.name, ...d.stores.map((s) => r.per[s.id]), r.total])))} />
+      {d.rows.length ? <List>{d.rows.map((r) => (
+        <Row key={r.id}>
+          <div className="min-w-0 flex-1"><div className="truncate font-medium">{r.name}</div><div className="truncate text-xs text-muted">{d.stores.map((s) => `${s.name} ${qty(r.per[s.id])}`).join(' · ')}</div></div>
+          <span className="font-semibold tabular-nums">{qty(r.total)} {r.unit}</span>
+        </Row>
+      ))}</List> : <Empty title="No items" />}
+    </>
+  );
+}
+
+function DailyStock({ from, to }: { from: string; to: string }) {
+  const rows = useLiveQuery(() => dailyStock(from, to), [from, to]);
+  if (!rows) return null;
+  return (
+    <>
+      <ShareBar label={`${rows.length} rows`} onShare={() => shareFile(`daily-stock-${from}-${to}.csv`, toCsv(['Date', 'Item', 'In', 'Out', 'Unit'], rows.map((r) => [r.date, r.item, r.qtyIn, r.qtyOut, r.unit])))} />
+      {rows.length ? <List>{rows.map((r, i) => (
+        <Row key={i}>
+          <div className="min-w-0 flex-1"><div className="truncate font-medium">{r.item}</div><div className="text-xs text-muted">{fmtDate(r.date)}</div></div>
+          <span className="text-sm tabular-nums"><span className="text-primary">{r.qtyIn ? `+${qty(r.qtyIn)}` : ''}</span> <span className="text-out">{r.qtyOut ? `−${qty(r.qtyOut)}` : ''}</span> {r.unit}</span>
+        </Row>
+      ))}</List> : <Empty title="No stock movement in this period" />}
+    </>
+  );
+}
+
+function Receivables() {
+  const nav = useNavigate();
+  const rows = useLiveQuery(async () => (await partyBalances()).filter((p) => Math.abs(p.balance) >= 0.01).sort((a, b) => b.balance - a.balance));
+  if (!rows) return null;
+  const rec = rows.filter((p) => p.balance > 0).reduce((s, p) => s + p.balance, 0);
+  const pay = -rows.filter((p) => p.balance < 0).reduce((s, p) => s + p.balance, 0);
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3"><StatCard label="To receive" value={money(rec)} tone="green" /><StatCard label="To pay" value={money(pay)} tone={pay ? 'out' : 'default'} /></div>
+      <ShareBar label={`${rows.length} parties`} onShare={() => shareFile('receivable-payable.csv', toCsv(['Party', 'Phone', 'Type', 'Balance', 'Status'], rows.map((p) => [p.name, p.phone, p.type, p.balance, p.balance > 0 ? 'To receive' : 'To pay'])))} />
+      {rows.length ? <List>{rows.map((p) => (
+        <Row key={p.id} onClick={() => nav(`/parties/${p.id}`)}>
+          <div className="min-w-0 flex-1"><div className="truncate font-medium">{p.name}</div><div className="text-xs text-muted">{p.phone}</div></div>
+          <span className={`font-semibold tabular-nums ${p.balance > 0 ? 'text-primary' : 'text-out'}`}>{money(Math.abs(p.balance))} <span className="text-xs font-normal">{p.balance > 0 ? 'receive' : 'pay'}</span></span>
+        </Row>
+      ))}</List> : <Empty title="Everyone is settled" />}
+    </>
+  );
+}
+
+function PriceList() {
+  const rows = useLiveQuery(() => priceList());
+  if (!rows) return null;
+  return (
+    <>
+      <ShareBar label={`${rows.length} items`} onShare={() => shareFile('price-list.csv', toCsv(['Item', 'Code', 'Category', 'Unit', 'HSN', 'GST %', 'MRP', 'Price'], rows.map((r) => [r.name, r.sku, r.category, r.unit, r.hsn, r.gstRate, r.mrp, r.salePrice])))} />
+      {rows.length ? <List>{rows.map((r, i) => (
+        <Row key={i}>
+          <div className="min-w-0 flex-1"><div className="truncate font-medium">{r.name}</div><div className="truncate text-xs text-muted">{[r.sku, r.category, `GST ${r.gstRate}%`].filter(Boolean).join(' · ')}</div></div>
+          <div className="text-right"><div className="font-semibold tabular-nums">{money(r.salePrice)}</div>{r.mrp > 0 && <div className="text-xs text-muted">MRP {money(r.mrp)}</div>}</div>
+        </Row>
+      ))}</List> : <Empty title="No items" />}
+    </>
+  );
+}
+
+const TX_LABEL: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(DOCS).map(([k, v]) => [k, v.label])),
+  payment_in: 'Payment received', payment_out: 'Payment made', expense: 'Expense',
+  stock_in: 'Stock in', stock_out: 'Stock out', stock_transfer_out: 'Stock transfer', stock_opening: 'Opening stock', stock_adjust: 'Count adjust',
+};
+
+function AllTx({ from, to }: { from: string; to: string }) {
+  const nav = useNavigate();
+  const rows = useLiveQuery(() => allTransactions(from, to), [from, to]);
+  if (!rows) return null;
+  const open = (r: (typeof rows)[number]) => {
+    if (r.kind in DOCS) nav(`/bills/${r.refId}`);
+    else if (r.kind.startsWith('payment')) nav('/payments');
+    else if (r.kind === 'expense') nav('/expenses');
+    else if (r.ref) nav(`/stock/receipt/${r.refId}`);
+    else nav(`/items/${r.refId}`);
+  };
+  return (
+    <>
+      <ShareBar label={`${rows.length} entries`} onShare={() => shareFile(`transactions-${from}-${to}.csv`, toCsv(['Date', 'Type', 'Ref', 'Party / note', 'Amount', 'Status'], rows.map((r) => [r.date, TX_LABEL[r.kind] ?? r.kind, r.ref, r.party, r.amount ?? '', r.status])))} />
+      {rows.length ? <List>{rows.map((r, i) => (
+        <Row key={i} onClick={() => open(r)}>
+          <div className="min-w-0 flex-1"><div className="truncate font-medium">{TX_LABEL[r.kind] ?? r.kind}{r.ref ? ` · ${r.ref}` : ''}</div><div className="truncate text-xs text-muted">{fmtDate(r.date)}{r.party ? ` · ${r.party}` : ''}{r.status === 'cancelled' ? ' · cancelled' : ''}</div></div>
+          {r.amount !== null && <span className={`font-semibold tabular-nums ${r.status === 'cancelled' ? 'text-muted line-through' : ''}`}>{money(r.amount)}</span>}
+        </Row>
+      ))}</List> : <Empty title="Nothing in this period" />}
     </>
   );
 }

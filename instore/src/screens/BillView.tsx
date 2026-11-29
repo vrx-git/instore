@@ -7,7 +7,7 @@ import { DOC_TYPES, deleteDocument, renumber, setStatus } from '../services/docu
 import { DOCS } from '../lib/docTypes';
 import { fmtDate, money } from '../lib/format';
 import { Empty, List, Page, Row, Segmented, useToast } from '../components/ui';
-import { InvoicePrint, PRINT_FORMATS, type PrintFormat } from '../components/InvoicePrint';
+import { COPY_LABELS, InvoicePrint, PRINT_FORMATS, type PrintFormat } from '../components/InvoicePrint';
 import { PaymentSheet } from '../components/PaymentSheet';
 
 export function StatusPill({ status }: { status: string }) {
@@ -21,8 +21,9 @@ export default function BillView() {
   const toast = useToast();
   const data = useDoc(id);
   const biz = useBusiness();
-  const { isOwner } = useSession();
+  const { canManage } = useSession();
   const [format, setFormat] = useState<PrintFormat>('A4');
+  const [copy, setCopy] = useState('');
   const [paying, setPaying] = useState(false);
   if (data === undefined || !biz) return null;
   if (data === null) return <Page title="Bill" back="/bills"><Empty title="Bill not found" /></Page>;
@@ -55,7 +56,7 @@ export default function BillView() {
               </div>
             )}
           </div>
-          {isOwner && doc.type === 'sales_invoice' && <div className="mt-1 text-xs text-muted">Profit {money(doc.subtotal - doc.costTotal)}</div>}
+          {canManage && doc.type === 'sales_invoice' && <div className="mt-1 text-xs text-muted">Profit {money(doc.subtotal - doc.costTotal)}</div>}
           {(source || children.length > 0) && (
             <div className="mt-2 flex flex-wrap gap-2 text-xs">
               {source && <button className="text-primary underline" onClick={() => nav(`/bills/${source.id}`)}>From {DOCS[source.type].short} {source.number}</button>}
@@ -89,9 +90,14 @@ export default function BillView() {
 
         <div>
           <div className="mb-2"><Segmented options={PRINT_FORMATS} value={format} onChange={setFormat} /></div>
+          {!format.startsWith('T') && (
+            <select className="field mb-2 py-2" value={copy} onChange={(e) => setCopy(e.target.value)} aria-label="Copy label">
+              {COPY_LABELS.map((c) => <option key={c} value={c}>{c || 'No copy label'}</option>)}
+            </select>
+          )}
           <div className="overflow-x-auto rounded-2xl border border-line bg-white p-3">
             <div className={format.startsWith('T') ? 'w-fit mx-auto' : 'bill-fit min-w-[560px]'}>
-              <InvoicePrint doc={doc} party={party} biz={biz} paid={paid} format={format} />
+              <InvoicePrint doc={doc} party={party} biz={biz} paid={paid} format={format} copy={format.startsWith('T') ? '' : copy} />
             </div>
           </div>
           <p className="mt-1 px-1 text-xs text-muted">Print / PDF opens the iPhone print screen: tap Share there to save a PDF to Files or send it on WhatsApp.</p>
@@ -101,13 +107,13 @@ export default function BillView() {
           <Row onClick={() => nav(`/bills/${doc.id}/edit`)}><Pencil size={18} className="text-primary" /><span className="flex-1">Edit</span></Row>
           {tracks && doc.status === 'open' && <Row onClick={() => act(() => setStatus(doc.id, 'completed'), 'Marked completed')}><CheckCircle2 size={18} className="text-primary" /><span className="flex-1">Mark completed</span></Row>}
           {tracks && doc.status === 'completed' && <Row onClick={() => act(() => setStatus(doc.id, 'open'), 'Re-opened')}><RotateCcw size={18} className="text-primary" /><span className="flex-1">Re-open</span></Row>}
-          {isOwner && doc.status !== 'cancelled' && (
+          {canManage && doc.status !== 'cancelled' && (
             <Row onClick={() => window.confirm('Cancel this bill? Stock and balances are reversed; the number is kept.') && act(() => setStatus(doc.id, 'cancelled'), 'Bill cancelled')}>
               <Ban size={18} className="text-out" /><span className="flex-1 text-out">Cancel bill</span>
             </Row>
           )}
-          {isOwner && doc.status === 'cancelled' && <Row onClick={() => act(() => setStatus(doc.id, tracks ? 'open' : 'completed'), 'Bill restored')}><RotateCcw size={18} className="text-primary" /><span className="flex-1">Restore bill</span></Row>}
-          {isOwner && (
+          {canManage && doc.status === 'cancelled' && <Row onClick={() => act(() => setStatus(doc.id, tracks ? 'open' : 'completed'), 'Bill restored')}><RotateCcw size={18} className="text-primary" /><span className="flex-1">Restore bill</span></Row>}
+          {canManage && (
             <Row onClick={() => window.confirm('Delete this bill permanently?') && act(async () => { await deleteDocument(doc.id); nav('/bills', { replace: true }); }, 'Bill deleted')}>
               <Trash2 size={18} className="text-out" /><span className="flex-1 text-out">Delete</span>
             </Row>

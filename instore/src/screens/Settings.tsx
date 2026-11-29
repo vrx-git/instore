@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ChevronRight, Lock, Store as StoreIcon, Tags, Users, Download, Upload, Sparkles, Smartphone, KeyRound, Building2 } from 'lucide-react';
+import { ChevronRight, Lock, Store as StoreIcon, Tags, Users, Download, Upload, Sparkles, Smartphone, KeyRound, Building2, Wallet, FileSpreadsheet } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { AccountsSheet } from '../components/AccountsSheet';
 import { addRecord, db, getSetting, setSetting } from '../data/db';
 import type { Role, Store, User } from '../data/models';
 import { useCategories, useStores, useUsers } from '../hooks/data';
 import { useSession } from '../hooks/session';
-import { changePin, createUser, setUserActive } from '../services/auth';
+import { changePin, createUser, setUserActive, setUserRole } from '../services/auth';
 import { downloadBackup, importData } from '../services/backup';
 import { seedDemo } from '../services/seed';
 import { Field, List, Page, Row, Segmented, Sheet, useToast } from '../components/ui';
@@ -13,12 +15,13 @@ import { PinPad } from '../components/PinPad';
 import { Avatar } from './Login';
 import { BackupEmailSection } from '../components/SyncUI';
 
-type Panel = 'business' | 'stores' | 'categories' | 'users' | 'pin' | 'install' | null;
+type Panel = 'business' | 'stores' | 'categories' | 'users' | 'pin' | 'install' | 'accounts' | null;
 
 export default function Settings() {
-  const { user, isOwner, lock } = useSession();
+  const { user, isOwner, canManage, lock } = useSession();
   const toast = useToast();
   const [panel, setPanel] = useState<Panel>(null);
+  const nav = useNavigate();
   const business = useLiveQuery(() => getSetting('business_name'));
   const lastBackup = useLiveQuery(() => getSetting('last_backup'));
   const itemCount = useLiveQuery(() => db.items.filter((i) => !i.deleted).count());
@@ -45,15 +48,22 @@ export default function Settings() {
         <Item icon={<KeyRound size={18} />} label="Change my PIN" onClick={() => setPanel('pin')} />
       </List>
 
-      {isOwner && (
+      {canManage && (
         <>
           <h2 className="section-title">Shop</h2>
           <List>
-            <Item icon={<Building2 size={18} />} label="Business name" value={business || '—'} onClick={() => setPanel('business')} />
+            {isOwner && <Item icon={<Building2 size={18} />} label="Business name" value={business || '—'} onClick={() => setPanel('business')} />}
             <Item icon={<StoreIcon size={18} />} label="Stores & godowns" value={String(stores?.length ?? 0)} onClick={() => setPanel('stores')} />
             <Item icon={<Tags size={18} />} label="Categories" value={String(cats?.length ?? 0)} onClick={() => setPanel('categories')} />
-            <Item icon={<Users size={18} />} label="Users & PINs" value={String(users?.filter((u) => u.active).length ?? 0)} onClick={() => setPanel('users')} />
+            <Item icon={<Wallet size={18} />} label="Cash & bank accounts" onClick={() => setPanel('accounts')} />
+            <Item icon={<FileSpreadsheet size={18} />} label="Excel import / export" onClick={() => nav('/import')} />
+            {isOwner && <Item icon={<Users size={18} />} label="Users & PINs" value={String(users?.filter((u) => u.active).length ?? 0)} onClick={() => setPanel('users')} />}
           </List>
+        </>
+      )}
+
+      {isOwner && (
+        <>
 
           <h2 className="section-title">Backup email (Google Sheets)</h2>
           <BackupEmailSection />
@@ -92,6 +102,7 @@ export default function Settings() {
       <StoresSheet open={panel === 'stores'} onClose={() => setPanel(null)} stores={stores ?? []} />
       <CategoriesSheet open={panel === 'categories'} onClose={() => setPanel(null)} />
       <UsersSheet open={panel === 'users'} onClose={() => setPanel(null)} users={users ?? []} />
+      <AccountsSheet open={panel === 'accounts'} onClose={() => setPanel(null)} />
       <PinSheet open={panel === 'pin'} onClose={() => setPanel(null)} userId={user?.id} />
       <Sheet open={panel === 'install'} onClose={() => setPanel(null)} title="Install on iPhone">
         <ol className="list-decimal space-y-3 pl-5 text-[15px]">
@@ -225,6 +236,12 @@ function UsersSheet({ open, onClose, users }: { open: boolean; onClose: () => vo
               <Row key={u.id}>
                 <Avatar name={u.name} />
                 <div className="min-w-0 flex-1"><div className={`truncate font-medium ${u.active ? '' : 'text-muted line-through'}`}>{u.name}{u.id === me?.id ? ' (you)' : ''}</div><div className="text-xs capitalize text-muted">{u.role}</div></div>
+                {u.id !== me?.id && (
+                  <select className="mr-2 bg-transparent text-sm capitalize text-primary outline-none" value={u.role} aria-label={`Role for ${u.name}`}
+                    onChange={(e) => setUserRole(u.id, e.target.value as Role).catch((err) => toast(err.message, 'error'))}>
+                    <option value="staff">Staff</option><option value="manager">Manager</option><option value="owner">Owner</option>
+                  </select>
+                )}
                 <button className="text-sm text-primary" onClick={() => setPinFor(u.id!)}>PIN</button>
                 {u.id !== me?.id && (
                   <button className="ml-3 text-sm text-muted" onClick={() => setUserActive(u.id!, u.active ? 0 : 1).catch((e) => toast(e.message, 'error'))}>{u.active ? 'Disable' : 'Enable'}</button>
@@ -235,8 +252,8 @@ function UsersSheet({ open, onClose, users }: { open: boolean; onClose: () => vo
           {adding ? (
             <div className="mt-4 space-y-3">
               <Field label="Name"><input className="field" autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-              <Segmented options={[{ id: 'staff', label: 'Staff' }, { id: 'owner', label: 'Owner' }]} value={f.role} onChange={(role) => setF({ ...f, role })} />
-              <p className="text-xs text-muted">Staff can view items and record stock. Owners can also manage items, stores, users and backups.</p>
+              <Segmented options={[{ id: 'staff', label: 'Staff' }, { id: 'manager', label: 'Manager' }, { id: 'owner', label: 'Owner' }]} value={f.role} onChange={(role) => setF({ ...f, role })} />
+              <p className="text-xs text-muted">Staff: record stock, make bills and take payments. Manager: also edit items, cancel/delete, reports and expenses. Owner: also users, business details and backup.</p>
               <button className="btn-primary w-full" disabled={!f.name.trim()} onClick={() => setPinFor('new')}>Next: set PIN</button>
             </div>
           ) : <button className="btn-soft mt-4 w-full" onClick={() => setAdding(true)}>Add user</button>}

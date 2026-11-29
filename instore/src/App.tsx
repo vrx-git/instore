@@ -19,9 +19,12 @@ import More from './screens/More';
 import BusinessDetails from './screens/BusinessDetails';
 import { PartiesScreen, PartyDetail } from './screens/Parties';
 import { ExpensesScreen, PaymentsScreen, ReportsScreen } from './screens/Money';
+import { StockEntryScreen, StockReceipt } from './screens/StockEntry';
+import ImportExport from './screens/ImportExport';
+import Labels from './screens/Labels';
 
 export default function App() {
-  const { user, isOwner } = useSession();
+  const { user, isOwner, canManage } = useSession();
   const loc = useLocation();
   useEffect(() => { if (user) requestPersistence(); }, [user]);
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
@@ -32,9 +35,9 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/items" element={<Items />} />
-        <Route path="/items/new" element={isOwner ? <ItemForm /> : <Navigate to="/items" replace />} />
+        <Route path="/items/new" element={canManage ? <ItemForm /> : <Navigate to="/items" replace />} />
         <Route path="/items/:id" element={<ItemDetail />} />
-        <Route path="/items/:id/edit" element={isOwner ? <ItemForm /> : <Navigate to=".." replace />} />
+        <Route path="/items/:id/edit" element={canManage ? <ItemForm /> : <Navigate to=".." replace />} />
         <Route path="/scan" element={<Scan />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/settings" element={<Settings />} />
@@ -44,11 +47,15 @@ export default function App() {
         <Route path="/bills/:id" element={<BillView />} />
         <Route path="/bills/:id/edit" element={<BillEditor />} />
         <Route path="/more" element={<More />} />
+        <Route path="/stock/new/:kind" element={<StockEntryScreen />} />
+        <Route path="/stock/receipt/:ref" element={<StockReceipt />} />
+        <Route path="/labels" element={<Labels />} />
+        <Route path="/import" element={canManage ? <ImportExport /> : <Navigate to="/more" replace />} />
         <Route path="/parties" element={<PartiesScreen />} />
         <Route path="/parties/:id" element={<PartyDetail />} />
         <Route path="/payments" element={<PaymentsScreen />} />
-        <Route path="/expenses" element={isOwner ? <ExpensesScreen /> : <Navigate to="/more" replace />} />
-        <Route path="/reports" element={isOwner ? <ReportsScreen /> : <Navigate to="/more" replace />} />
+        <Route path="/expenses" element={canManage ? <ExpensesScreen /> : <Navigate to="/more" replace />} />
+        <Route path="/reports" element={canManage ? <ReportsScreen /> : <Navigate to="/more" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <ReconnectBanner />

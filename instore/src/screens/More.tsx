@@ -1,16 +1,19 @@
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, History, Users, Wallet, IndianRupee, BarChart3, Settings as SettingsIcon, Building2 } from 'lucide-react';
+import { ChevronRight, History, Users, Wallet, IndianRupee, BarChart3, Settings as SettingsIcon, Building2, ArrowLeftRight, Barcode, FileSpreadsheet } from 'lucide-react';
 import { useSession } from '../hooks/session';
 import { List, Page, Row } from '../components/ui';
 
 export default function More() {
   const nav = useNavigate();
-  const { isOwner } = useSession();
+  const { isOwner, canManage } = useSession();
   const items = [
     { to: '/parties', label: 'Customers & suppliers', icon: Users },
     { to: '/payments', label: 'Payments', icon: Wallet },
-    ...(isOwner ? [{ to: '/expenses', label: 'Expenses', icon: IndianRupee }, { to: '/reports', label: 'Reports & GST', icon: BarChart3 }] : []),
+    ...(canManage ? [{ to: '/expenses', label: 'Expenses', icon: IndianRupee }, { to: '/reports', label: 'Reports & GST', icon: BarChart3 }] : []),
+    { to: '/stock/new/in', label: 'Stock in / out / transfer', icon: ArrowLeftRight },
     { to: '/activity', label: 'Stock activity log', icon: History },
+    { to: '/labels', label: 'Barcode labels', icon: Barcode },
+    ...(canManage ? [{ to: '/import', label: 'Excel import / export', icon: FileSpreadsheet }] : []),
   ];
   return (
     <Page title="More">

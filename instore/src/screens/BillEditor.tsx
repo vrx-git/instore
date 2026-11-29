@@ -223,7 +223,7 @@ function Tot({ l, v, muted }: { l: string; v: string; muted?: boolean }) {
 }
 
 /** Search or scan items to add to the bill. Stays open so several items can be added. */
-function AddItemSheet({ open, onClose, onPick, stock, priceField }: { open: boolean; onClose: () => void; onPick: (i: Item) => void; stock?: Map<string, number>; priceField: 'salePrice' | 'purchasePrice' }) {
+export function AddItemSheet({ open, onClose, onPick, stock, priceField }: { open: boolean; onClose: () => void; onPick: (i: Item) => void; stock?: Map<string, number>; priceField: 'salePrice' | 'purchasePrice' }) {
   const toast = useToast();
   const [search, setSearch] = useState('');
   const [scan, setScan] = useState(false);

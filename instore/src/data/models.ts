@@ -14,7 +14,7 @@ export interface Synced {
   dirty: 0 | 1;
 }
 
-export type Role = 'owner' | 'staff';
+export type Role = 'owner' | 'manager' | 'staff';
 
 export interface User extends Synced {
   name: string;
@@ -46,6 +46,8 @@ export interface Item extends Synced {
   purchasePrice: number;
   salePrice: number;
   lowStockQty: number;
+  /** printed on labels and the price list (optional, 0 = none) */
+  mrp?: number;
   location: string; // shelf / rack
   active: 0 | 1;
   createdAt: number;
@@ -66,6 +68,8 @@ export interface Move extends Synced {
   ref: string;
   /** set when the move was created by a bill (invoice, purchase, return, challan) */
   docId?: string | null;
+  /** receipt number for multi-item stock entries, e.g. SIN-0003 */
+  entryNo?: string;
 }
 
 // ---------------------------------------------------------------- billing

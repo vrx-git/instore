@@ -96,3 +96,16 @@ export async function accountBalances() {
       + (a.id === 'cash' ? counter : 0)),
   }));
 }
+
+/** Add another bank / UPI / cash account. */
+export async function addAccount(name: string, kind: 'cash' | 'bank', openingBalance = 0) {
+  if (!name.trim()) throw new PaymentError('Enter an account name');
+  const id = newId();
+  await db.accounts.add({ id, name: name.trim(), kind, openingBalance } as Account);
+  return id;
+}
+
+export async function updateAccount(id: string, changes: { name?: string; openingBalance?: number }) {
+  await ensureAccounts();
+  await db.accounts.update(id, changes);
+}

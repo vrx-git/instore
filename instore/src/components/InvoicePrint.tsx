@@ -4,17 +4,19 @@ import type { Business } from '../hooks/billing';
 import { DOCS } from '../lib/docTypes';
 import { amount2 as amount, fmtDate, inWords, qty } from '../lib/format';
 
-export type PrintFormat = 'A4' | 'A5' | 'T2' | 'T3';
+export type PrintFormat = 'A4' | 'A5' | 'T2' | 'T3' | 'T4';
 export const PRINT_FORMATS: { id: PrintFormat; label: string }[] = [
-  { id: 'A4', label: 'A4' }, { id: 'A5', label: 'A5' }, { id: 'T2', label: '2″ thermal' }, { id: 'T3', label: '3″ thermal' },
+  { id: 'A4', label: 'A4' }, { id: 'A5', label: 'A5' }, { id: 'T2', label: '2″' }, { id: 'T3', label: '3″' }, { id: 'T4', label: '4″' },
 ];
 const PAGE: Record<PrintFormat, string> = {
   A4: '@page { size: A4; margin: 10mm; }', A5: '@page { size: A5; margin: 7mm; }',
-  T2: '@page { size: 58mm auto; margin: 2mm; }', T3: '@page { size: 80mm auto; margin: 3mm; }',
+  T2: '@page { size: 58mm auto; margin: 2mm; }', T3: '@page { size: 80mm auto; margin: 3mm; }', T4: '@page { size: 104mm auto; margin: 3mm; }',
 };
 const GREEN = '#388E3C';
 
-interface Props { doc: Doc; party: Party | null; biz: Business; paid: number; format: PrintFormat }
+export const COPY_LABELS = ['', 'Original for recipient', 'Duplicate for transporter', 'Triplicate for supplier'];
+
+interface Props { doc: Doc; party: Party | null; biz: Business; paid: number; format: PrintFormat; copy?: string }
 
 export function InvoicePrint(p: Props) {
   return (
@@ -25,7 +27,7 @@ export function InvoicePrint(p: Props) {
   );
 }
 
-function Paper({ doc, party, biz, paid, format }: Props) {
+function Paper({ doc, party, biz, paid, format, copy }: Props) {
   const a5 = format === 'A5';
   const meta = DOCS[doc.type];
   const gst = !!doc.isGst;
@@ -45,7 +47,10 @@ function Paper({ doc, party, biz, paid, format }: Props) {
             {biz.business_gstin && <div className="font-semibold">GSTIN: {biz.business_gstin}</div>}
           </div>
         </div>
-        <div className="text-right font-bold tracking-wider" style={{ color: GREEN }}>{meta.printTitle(gst)}</div>
+        <div className="text-right">
+          <div className="font-bold tracking-wider" style={{ color: GREEN }}>{meta.printTitle(gst)}</div>
+          {copy && <div className="text-[8px] uppercase text-[#607D8B]">{copy}</div>}
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-2 border-b border-[#C8E6C9] py-2">
         <div>
@@ -127,7 +132,7 @@ function groupTax(doc: Doc) {
 function Thermal({ doc, party, biz, paid, format }: Props) {
   const small = format === 'T2';
   return (
-    <div className={`mx-auto bg-white font-mono text-black ${small ? 'text-[9px]' : 'text-[11px]'}`} style={{ width: small ? '54mm' : '74mm' }}>
+    <div className={`mx-auto bg-white font-mono text-black ${small ? 'text-[9px]' : 'text-[11px]'}`} style={{ width: small ? '54mm' : format === 'T4' ? '98mm' : '74mm' }}>
       <div className="text-center">
         <div className={`${small ? 'text-[11px]' : 'text-sm'} font-bold`}>{biz.business_name || 'My Shop'}</div>
         {biz.business_address && <div className="whitespace-pre-line">{biz.business_address}</div>}

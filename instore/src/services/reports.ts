@@ -107,3 +107,98 @@ export function toCsv(header: string[], rows: (string | number)[][]) {
   const esc = (v: string | number) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   return [header, ...rows].map((r) => r.map(esc).join(',')).join('\n');
 }
+
+// ---------------- stock & other reports (ported from the PC app's Reports page) ----------------
+const liveMoves = async () => (await db.moves.toArray()).filter((m) => !m.deleted);
+const dayStart = (d: string) => new Date(`${d}T00:00:00`).getTime();
+const dayEnd = (d: string) => new Date(`${d}T23:59:59.999`).getTime();
+const q3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** Opening, in, out and closing per item for a date range (optionally one store). */
+export async function stockSummary(from: string, to: string, storeId?: string) {
+  const [items, cats, moves] = await Promise.all([db.items.filter((i) => !i.deleted && !!i.active).toArray(), db.categories.toArray(), liveMoves()]);
+  const cat = new Map(cats.map((c) => [c.id, c.name]));
+  const a = dayStart(from), b = dayEnd(to);
+  const rows = new Map(items.map((i) => [i.id, { id: i.id, name: i.name, unit: i.unit, category: i.categoryId ? cat.get(i.categoryId) ?? '' : '', lowStockQty: i.lowStockQty, purchasePrice: i.purchasePrice, opening: 0, qtyIn: 0, qtyOut: 0 }]));
+  for (const m of moves) {
+    if (storeId && m.storeId !== storeId) continue;
+    const r = rows.get(m.itemId);
+    if (!r) continue;
+    if (m.at < a) r.opening += m.qty;
+    else if (m.at <= b) { if (m.qty > 0) r.qtyIn += m.qty; else r.qtyOut -= m.qty; }
+  }
+  return [...rows.values()].map((r) => {
+    const closing = q3(r.opening + r.qtyIn - r.qtyOut);
+    return { ...r, opening: q3(r.opening), qtyIn: q3(r.qtyIn), qtyOut: q3(r.qtyOut), closing, value: r2(Math.max(0, closing) * r.purchasePrice) };
+  }).sort((x, y) => x.name.localeCompare(y.name));
+}
+
+/** Item × store stock table. */
+export async function stockByStore() {
+  const [items, stores, moves] = await Promise.all([db.items.filter((i) => !i.deleted && !!i.active).toArray(), db.stores.filter((s) => !s.deleted && !!s.active).toArray(), liveMoves()]);
+  const cell = new Map<string, number>();
+  for (const m of moves) cell.set(`${m.itemId}|${m.storeId}`, (cell.get(`${m.itemId}|${m.storeId}`) ?? 0) + m.qty);
+  return {
+    stores,
+    rows: items.sort((x, y) => x.name.localeCompare(y.name)).map((i) => {
+      const per = Object.fromEntries(stores.map((s) => [s.id, q3(cell.get(`${i.id}|${s.id}`) ?? 0)]));
+      return { id: i.id, name: i.name, unit: i.unit, per, total: q3(Object.values(per).reduce((t, v) => t + v, 0)) };
+    }),
+  };
+}
+
+/** Quantity in and out per day per item. */
+export async function dailyStock(from: string, to: string) {
+  const [items, moves] = await Promise.all([db.items.toArray(), liveMoves()]);
+  const name = new Map(items.map((i) => [i.id, i]));
+  const a = dayStart(from), b = dayEnd(to);
+  const map = new Map<string, { date: string; item: string; unit: string; qtyIn: number; qtyOut: number }>();
+  for (const m of moves) {
+    if (m.at < a || m.at > b) continue;
+    const d = new Date(m.at);
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const k = `${date}|${m.itemId}`;
+    const it = name.get(m.itemId);
+    const r = map.get(k) ?? { date, item: it?.name ?? '(deleted item)', unit: it?.unit ?? '', qtyIn: 0, qtyOut: 0 };
+    if (m.qty > 0) r.qtyIn += m.qty; else r.qtyOut -= m.qty;
+    map.set(k, r);
+  }
+  return [...map.values()].map((r) => ({ ...r, qtyIn: q3(r.qtyIn), qtyOut: q3(r.qtyOut) })).sort((x, y) => y.date.localeCompare(x.date) || x.item.localeCompare(y.item));
+}
+
+export async function priceList() {
+  const [items, cats] = await Promise.all([db.items.filter((i) => !i.deleted && !!i.active).toArray(), db.categories.toArray()]);
+  const cat = new Map(cats.map((c) => [c.id, c.name]));
+  return items.map((i) => ({ name: i.name, sku: i.sku, unit: i.unit, hsn: i.hsn, gstRate: i.gstRate, salePrice: i.salePrice, mrp: i.mrp ?? 0, category: i.categoryId ? cat.get(i.categoryId) ?? '' : '' }))
+    .sort((x, y) => x.category.localeCompare(y.category) || x.name.localeCompare(y.name));
+}
+
+export interface TxRow { date: string; at: number; kind: string; ref: string; refId: string; party: string; amount: number | null; status: string }
+
+/** Every bill, payment, expense and manual stock entry, newest first. */
+export async function allTransactions(from: string, to: string): Promise<TxRow[]> {
+  const [docs, pays, exps, moves, parties] = await Promise.all([
+    db.docs.filter((d) => !d.deleted && d.date >= from && d.date <= to).toArray(),
+    db.payments.filter((p) => !p.deleted && p.date >= from && p.date <= to).toArray(),
+    db.expenses.filter((e) => !e.deleted && e.date >= from && e.date <= to).toArray(),
+    liveMoves(), db.parties.toArray(),
+  ]);
+  const pn = new Map(parties.map((p) => [p.id, p.name]));
+  const rows: TxRow[] = [
+    ...docs.map((d) => ({ date: d.date, at: d.createdAt, kind: d.type, ref: d.number, refId: d.id, party: d.partyName, amount: d.total, status: d.status })),
+    ...pays.map((p) => ({ date: p.date, at: p.createdAt, kind: `payment_${p.direction}`, ref: p.number, refId: p.id, party: pn.get(p.partyId) ?? '', amount: p.amount, status: '' })),
+    ...exps.map((e) => ({ date: e.date, at: e.createdAt, kind: 'expense', ref: e.category, refId: e.id, party: e.note, amount: e.amount, status: '' })),
+  ];
+  // Manual stock entries (one row per receipt or per quick change).
+  const a = dayStart(from), b = dayEnd(to);
+  const seen = new Set<string>();
+  for (const m of moves) {
+    if (m.docId || m.at < a || m.at > b || m.type === 'transfer_in') continue;
+    const key = m.entryNo ? m.ref : m.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const d = new Date(m.at);
+    rows.push({ date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, at: m.at, kind: `stock_${m.type}`, ref: m.entryNo ?? '', refId: m.entryNo ? m.ref : m.itemId, party: m.note, amount: null, status: '' });
+  }
+  return rows.sort((x, y) => y.date.localeCompare(x.date) || y.at - x.at);
+}

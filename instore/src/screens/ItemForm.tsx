@@ -86,6 +86,7 @@ export default function ItemForm() {
           <Field label="Purchase price ₹"><input className="field" type="number" inputMode="decimal" min="0" step="0.01" value={f.purchasePrice || ''} onChange={num('purchasePrice')} /></Field>
           <Field label={`Sale price ₹${margin !== null ? ` · ${margin}%` : ''}`}><input className="field" type="number" inputMode="decimal" min="0" step="0.01" value={f.salePrice || ''} onChange={num('salePrice')} /></Field>
         </div>
+        <Field label="MRP ₹ (optional, printed on labels)"><input className="field" type="number" inputMode="decimal" min="0" step="0.01" value={f.mrp || ''} onChange={num('mrp')} /></Field>
         <div className="grid grid-cols-3 gap-3">
           <Field label="GST %">
             <select className="field" value={f.gstRate} onChange={(e) => set('gstRate', Number(e.target.value))}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}</select>

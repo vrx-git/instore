@@ -83,3 +83,12 @@ export function clearSession() {
 
 export const lastUserId = () => getLocal('last_user');
 export const rememberUser = (id: string) => setLocal('last_user', id);
+
+export async function setUserRole(userId: string, role: Role) {
+  const u = await db.users.get(userId);
+  if (!u) throw new AuthError('User not found');
+  if (u.role === 'owner' && role !== 'owner' && (await db.users.filter((x) => x.role === 'owner' && !!x.active && !x.deleted).count()) <= 1) {
+    throw new AuthError('Keep at least one active owner');
+  }
+  await db.users.update(userId, { role });
+}

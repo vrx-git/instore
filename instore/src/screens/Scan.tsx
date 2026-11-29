@@ -18,7 +18,7 @@ export default function Scan() {
   const nav = useNavigate();
   const toast = useToast();
   const userId = useUserId();
-  const { isOwner } = useSession();
+  const { canManage } = useSession();
   const stores = useStores();
   const [camera, setCamera] = useState(true);
   const [mode, setMode] = useState<AdjustMode>('in');
@@ -110,7 +110,7 @@ export default function Scan() {
 
       <Sheet open={!!unknown} onClose={() => setUnknown(null)} title="Not found">
         <p className="mb-4 text-muted">No item has the code <b className="text-ink">{unknown}</b>.</p>
-        {isOwner
+        {canManage
           ? <button className="btn-primary w-full" onClick={() => { const c = unknown!; setUnknown(null); nav(`/items/new?barcode=${encodeURIComponent(c)}`); }}><Plus size={18} /> Create item with this barcode</button>
           : <p className="mb-2 text-sm text-muted">Ask an owner to add this item.</p>}
         <button className="btn-outline mt-2 w-full" onClick={() => setUnknown(null)}>Scan again</button>

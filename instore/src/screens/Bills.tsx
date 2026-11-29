@@ -16,7 +16,7 @@ const ICON: Record<DocType, any> = {
 
 export default function Bills() {
   const nav = useNavigate();
-  const { isOwner } = useSession();
+  const { canManage } = useSession();
   const [params, setParams] = useSearchParams();
   const group = BILL_GROUPS.find((g) => g.id === params.get('g')) ?? BILL_GROUPS[0];
   const [search, setSearch] = useState('');
@@ -67,7 +67,7 @@ export default function Bills() {
           {!search && <button className="btn-primary mt-2" onClick={() => nav(`/bills/new/${group.types[0]}`)}><Plus size={18} /> New {DOCS[group.types[0]].short}</button>}
         </Empty>
       )}
-      {isOwner && group.id === 'sales' && docs && docs.length > 0 && <p className="px-1 pt-2 text-xs text-muted">Profit this month: {money(month.reduce((s, d) => s + d.profit, 0))}</p>}
+      {canManage && group.id === 'sales' && docs && docs.length > 0 && <p className="px-1 pt-2 text-xs text-muted">Profit this month: {money(month.reduce((s, d) => s + d.profit, 0))}</p>}
 
       <Sheet open={choosing} onClose={() => setChoosing(false)} title="New bill">
         <List>

@@ -60,8 +60,8 @@ export default function Activity() {
           <h2 className="section-title">{g.day}</h2>
           <List>
             {g.rows.map((m) => (
-              <Row key={m.id} onClick={() => nav(`/items/${m.itemId}`)}>
-                <MoveLine m={m} sub={[m.userName, clock(m.at), multi ? m.storeName : '', m.note].filter(Boolean).join(' · ')} />
+              <Row key={m.id} onClick={() => nav(m.docId ? `/bills/${m.docId}` : m.entryNo ? `/stock/receipt/${m.ref}` : `/items/${m.itemId}`)}>
+                <MoveLine m={m} sub={[m.entryNo, m.userName, clock(m.at), multi ? m.storeName : '', m.note].filter(Boolean).join(' · ')} />
               </Row>
             ))}
           </List>

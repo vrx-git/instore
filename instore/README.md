@@ -19,8 +19,18 @@ INSTORE is the phone version of Stock Register. It's an installable web app (PWA
 - **More → Expenses** and **More → Reports & GST** (owner only): profit & loss; sales and purchases by day, month, party or item; GSTR-1 and GSTR-2 summaries; share as CSV.
 - **Settings:** business details used on invoices are under More → Business details.
 
+**Also from the PC app:**
+- **Items:** MRP field, bulk edit (select items, then change category, GST, unit, HSN, location, status, or prices by ±%).
+- **Excel import / export:** items and parties as .xlsx or .csv, with the same columns as the PC app (More → Excel import / export).
+- **Barcode labels:** 38×25, 50×25 or 64×34 mm stickers with name, price, MRP and shop name.
+- **Stock in / out / transfer:** several items at once under one receipt number (SIN-, SOUT-, TRF-), with a printable issue/receive receipt.
+- **More reports:** stock summary (opening / in / out / closing), store-wise stock, daily stock flow, receivable/payable, price list, all transactions.
+- **Printing extras:** Original / Duplicate / Triplicate copy labels and a 4″ thermal size.
+- **Cash & bank:** add more bank or UPI accounts and set opening balances (Settings → Cash & bank accounts).
+
 Users log in with a **4-digit PIN**. The app locks after 5 minutes in the background.
 - **Owner**: everything.
+- **Manager**: everything except users, business details and backup.
 - **Staff**: record stock, create bills and payments. Staff can't add, edit or archive items, cancel or delete bills, see profit, reports or expenses, or manage users and backups.
 
 ## Develop

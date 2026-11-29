@@ -129,3 +129,42 @@ export async function deleteMove(id: string) {
     else await db.moves.update(id, { deleted: 1 });
   });
 }
+
+// ---------------- multi-item stock entries (receipts) ----------------
+export type EntryKind = 'in' | 'out' | 'transfer';
+const ENTRY_PREFIX: Record<EntryKind, string> = { in: 'SIN', out: 'SOUT', transfer: 'TRF' };
+
+export async function nextEntryNo(kind: EntryKind) {
+  let max = 0;
+  const prefix = ENTRY_PREFIX[kind];
+  await db.moves.each((m) => {
+    if (m.entryNo?.startsWith(prefix + '-')) { const n = parseInt(m.entryNo.slice(prefix.length + 1), 10); if (n > max) max = n; }
+  });
+  return `${prefix}-${String(max + 1).padStart(4, '0')}`;
+}
+
+/**
+ * Stock In / Out / Transfer of several items at once, under one receipt number.
+ * All moves share `ref` (the receipt id) so the receipt can be printed later.
+ */
+export async function createEntry(e: { kind: EntryKind; storeId: string; toStoreId?: string; person?: string; note?: string; lines: { itemId: string; qty: number }[] }, userId: string) {
+  if (!e.lines.length) throw new StockError('Add at least one item');
+  for (const l of e.lines) check(l.qty);
+  if (e.kind === 'transfer' && (!e.toStoreId || e.toStoreId === e.storeId)) throw new StockError('Choose a different store to transfer to');
+  return db.transaction('rw', db.moves, async () => {
+    const entryNo = await nextEntryNo(e.kind);
+    const ref = newId();
+    const at = Date.now();
+    const note = [e.person ? (e.kind === 'out' ? `To ${e.person}` : e.kind === 'in' ? `From ${e.person}` : e.person) : '', e.note ?? ''].filter(Boolean).join(' · ');
+    for (const l of e.lines) {
+      const base = { itemId: l.itemId, userId, note, ref, at, entryNo };
+      if (e.kind === 'in') await db.moves.add({ ...base, id: newId(), storeId: e.storeId, qty: r3(l.qty), type: 'in' } as Move);
+      else if (e.kind === 'out') await db.moves.add({ ...base, id: newId(), storeId: e.storeId, qty: -r3(l.qty), type: 'out' } as Move);
+      else {
+        await db.moves.add({ ...base, id: newId(), storeId: e.storeId, qty: -r3(l.qty), type: 'transfer_out' } as Move);
+        await db.moves.add({ ...base, id: newId(), storeId: e.toStoreId!, qty: r3(l.qty), type: 'transfer_in' } as Move);
+      }
+    }
+    return { ref, entryNo };
+  });
+}

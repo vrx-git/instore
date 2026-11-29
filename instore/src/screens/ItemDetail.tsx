@@ -18,7 +18,7 @@ export default function ItemDetail() {
   const users = useUsers();
   const stores = useStores();
   const userId = useUserId();
-  const { isOwner } = useSession();
+  const { canManage } = useSession();
   const [storeId, setStoreId] = useState<string | undefined>();
   const [sheet, setSheet] = useState<AdjustMode | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -39,14 +39,14 @@ export default function ItemDetail() {
 
   const details: [string, string][] = [
     ['SKU', item.sku || '—'], ['Barcode', item.barcode || '—'], ['Category', categoryName || '—'], ['Location', item.location || '—'],
-    ['Unit', item.unit], ['Purchase price', money(item.purchasePrice)], ['Sale price', money(item.salePrice)],
+    ['Unit', item.unit], ['Purchase price', money(item.purchasePrice)], ['Sale price', money(item.salePrice)], ...(item.mrp ? [['MRP', money(item.mrp)] as [string, string]] : []),
     ['GST', `${item.gstRate}%`], ['HSN', item.hsn || '—'], ['Low stock alert', item.lowStockQty ? `${qty(item.lowStockQty)} ${item.unit}` : 'Off'],
     ['Stock value', money(Math.max(0, stock) * item.purchasePrice)],
   ];
 
   return (
     <Page title={item.name} back large={false}
-      action={isOwner && <button className="tap flex w-11 items-center justify-center text-primary" onClick={() => nav(`/items/${item.id}/edit`)} aria-label="Edit item"><Pencil size={20} /></button>}>
+      action={canManage && <button className="tap flex w-11 items-center justify-center text-primary" onClick={() => nav(`/items/${item.id}/edit`)} aria-label="Edit item"><Pencil size={20} /></button>}>
       <div className="pt-4 text-center">
         {!item.active && <div className="mb-2 inline-block rounded-full bg-[#FFEBEE] px-3 py-1 text-xs font-semibold text-out">Archived</div>}
         <h2 className="text-[22px] font-bold leading-tight">{item.name}</h2>
@@ -69,6 +69,7 @@ export default function ItemDetail() {
       <div className="mt-3 grid grid-cols-2 gap-3">
         <button className="btn-soft" onClick={() => setSheet('in')}><SlidersHorizontal size={18} /> Adjust…</button>
         <button className="btn-soft" onClick={() => setSheet('count')}>Stock count</button>
+        <button className="btn-soft col-span-2" onClick={() => nav(`/labels?item=${item.id}`)}>Print barcode labels</button>
       </div>
 
       {multi && (
@@ -96,7 +97,7 @@ export default function ItemDetail() {
                 <div className={`font-semibold tabular-nums ${m.qty > 0 ? 'text-primary' : 'text-out'}`}>{signed(m.qty)}</div>
                 <div className="text-xs text-muted tabular-nums">= {qty(m.balanceAfter)}</div>
               </div>
-              {isOwner && !m.docId && (
+              {canManage && !m.docId && (
                 <button className="flex h-9 w-8 items-center justify-center text-muted" aria-label="Delete entry"
                   onClick={() => window.confirm('Delete this entry? Stock will be recalculated.') && deleteMove(m.id!).then(() => toast('Entry deleted'))}>
                   <Trash2 size={15} />
@@ -108,7 +109,7 @@ export default function ItemDetail() {
         </List>
       ) : <div className="card px-4 py-5 text-center text-sm text-muted">No stock movements yet.</div>}
 
-      {isOwner && (
+      {canManage && (
         <button className="btn-outline mt-6 w-full text-muted" onClick={async () => { await archiveItem(item.id!, item.active ? 0 : 1); toast(item.active ? 'Item archived' : 'Item restored'); if (item.active) nav('/items'); }}>
           {item.active ? <><Archive size={18} /> Archive item</> : <><ArchiveRestore size={18} /> Restore item</>}
         </button>

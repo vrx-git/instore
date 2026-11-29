@@ -57,3 +57,35 @@ export function matches(item: Item, q: string) {
   if (!s) return true;
   return item.name.toLowerCase().includes(s) || item.sku.toLowerCase().includes(s) || item.barcode === q.trim() || item.location.toLowerCase().includes(s);
 }
+
+export interface BulkChanges {
+  categoryId?: string | null;
+  unit?: string;
+  gstRate?: number;
+  hsn?: string;
+  lowStockQty?: number;
+  location?: string;
+  active?: 0 | 1;
+  /** e.g. 5 = +5%, -10 = -10% */
+  salePricePct?: number;
+  purchasePricePct?: number;
+}
+
+/** Change many items at once (owner/manager). */
+export async function bulkEdit(ids: string[], c: BulkChanges) {
+  const { salePricePct, purchasePricePct, ...fixed } = c;
+  const clean = Object.fromEntries(Object.entries(fixed).filter(([, v]) => v !== undefined));
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  await db.transaction('rw', db.items, async () => {
+    for (const id of ids) {
+      const it = await db.items.get(id);
+      if (!it) continue;
+      await db.items.update(id, {
+        ...clean,
+        ...(salePricePct ? { salePrice: r2(it.salePrice * (1 + salePricePct / 100)) } : {}),
+        ...(purchasePricePct ? { purchasePrice: r2(it.purchasePrice * (1 + purchasePricePct / 100)) } : {}),
+      });
+    }
+  });
+  return ids.length;
+}

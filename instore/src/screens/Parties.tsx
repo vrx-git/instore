@@ -48,7 +48,7 @@ export function PartyDetail() {
   const { id = '' } = useParams();
   const nav = useNavigate();
   const toast = useToast();
-  const { isOwner } = useSession();
+  const { canManage } = useSession();
   const data = useParty(id);
   const [tab, setTab] = useState<'ledger' | 'bills'>('ledger');
   const [editing, setEditing] = useState(false);
@@ -104,7 +104,7 @@ export function PartyDetail() {
           ))}</List>
         ) : <Empty title="No bills yet" />)}
 
-        {isOwner && (
+        {canManage && (
           <button className="btn-outline w-full text-muted" onClick={async () => { if (!window.confirm(`Remove ${party.name}?`)) return; const r = await removeParty(party.id); toast(r === 'hidden' ? 'Hidden (has bills, history kept)' : 'Party deleted'); nav('/parties', { replace: true }); }}>
             <Trash2 size={18} /> Remove party
           </button>
